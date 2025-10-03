@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Zombie Knowledge Game - AI Quiz</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #111; color: #fff; margin: 0; padding: 0; overflow: hidden; }
+  .container { max-width: 100%; margin: auto; padding: 10px; position: relative; z-index: 2; box-sizing: border-box; }
+  h1, h2 { text-align: center; font-size: 1.5rem; }
+  textarea { width: 100%; height: 80px; margin: 10px 0; padding: 8px; border-radius: 5px; border: none; font-size: 1rem; }
+  button { padding: 8px 12px; margin: 5px; background: #555; border: none; color: #fff; cursor: pointer; border-radius: 5px; transition: transform 0.2s; font-size: 1rem; }
+  button:hover { background: #777; transform: scale(1.05); }
+  .message { margin: 10px 0; padding: 10px; border-radius: 5px; transition: all 0.5s; font-size: 1rem; }
+  .success { background: green; animation: pop 0.3s; }
+  .fail { background: red; animation: shake 0.3s; }
+  @keyframes shake { 0% { transform: translateX(0); } 25% { transform: translateX(-5px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-5px); } 100% { transform: translateX(0); } }
+  @keyframes pop { 0% { transform: scale(0.5); opacity: 0; } 50% { transform: scale(1.2); opacity: 1; } 100% { transform: scale(1); } }
+  canvas { position: absolute; top:0; left:0; z-index:1; }
+  .attack-flash { animation: flash 0.3s; }
+  @keyframes flash { 0% { background-color: transparent; } 50% { background-color: rgba(255,0,0,0.5); } 100% { background-color: transparent; } }
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<div class="container" id="gameContainer">
+  <h1>🧟‍♂️ Knowledge vs Zombies</h1>
+  <div id="profile">
+    <p>Name: <span id="name">Survivor</span></p>
+    <p>XP: <span id="xp">0</span> | Level: <span id="level">1</span> | Coins: <span id="coins">0</span></p>
+    <p>Badges: <span id="badges">—</span></p>
+  </div>
+
+  <h2>Enter Your Notes</h2>
+  <textarea id="userText" placeholder="Paste your factual notes here..."></textarea>
+  <button onclick="generateQuestions()">Generate Quiz</button>
+  <button onclick="loadDemoQuestions()">Try Demo Quiz</button>
+
+  <h2>Quiz Arena</h2>
+  <div id="question-area">
+    <p id="question">Your AI-generated questions will appear here!</p>
+    <div id="choices"></div>
+  </div>
+  <div id="message" class="message"></div>
+  <button onclick="dailyQuest()">Claim Daily Quest</button>
+</div>
+<script>
+let profile = {name: 'Survivor', xp: 0, level: 1, coins: 0, badges: []};
+let questions = [];
+let currentQ = null;
+let attackTimeout = null;
+
+function saveProfile(){ localStorage.setItem('zk_profile', JSON.stringify(profile)); }
+function loadProfile(){ const data = localStorage.getItem('zk_profile'); if(data) profile=JSON.parse(data); updateProfile(); }
+function updateProfile(){
+  document.getElementById('xp').innerText=profile.xp;
+  document.getElementById('level').innerText=profile.level;
+  document.getElementById('coins').innerText=profile.coins;
+  document.getElementById('badges').innerText=profile.badges.join(', ') || '—';
+}
+
+function generateQuestions(){
+  const text = document.getElementById('userText').value;
+  if(!text) { alert('Please enter some text'); return; }
+  questions = [];
+  const sentences = text.split(/\.|;|\n/).filter(s => s.trim().length>0);
+  sentences.forEach(s => {
+    const words = s.trim().split(' ');
+    if(words.length>=4){
+      const idx = Math.floor(Math.random()*(words.length-1));
+      const answer = words[idx];
+      words[idx]='_____';
+      const qText = words.join(' ');
+      let choices = [answer];
+      while(choices.length<4){
+        let w = words[Math.floor(Math.random()*words.length)].replace(/[^a-zA-Z0-9]/g,'');
+        if(w && !choices.includes(w)) choices.push(w);
+      }
+      choices.sort(()=>Math.random()-0.5);
+      const ansIdx = choices.indexOf(answer);
+      questions.push({question:qText, choices:choices, answer:ansIdx, xp:10});
+    }
+  });
+  startQuiz();
+}
+
+function loadDemoQuestions(){
+  questions = [
+    {question:'The capital of France is _____.', choices:['Paris','London','Rome','Berlin'], answer:0, xp:10},
+    {question:'Water freezes at _____ degrees Celsius.', choices:['0','100','50','25'], answer:0, xp:10},
+    {question:'The largest planet in our solar system is _____.', choices:['Jupiter','Mars','Earth','Venus'], answer:0, xp:10}
+  ];
+  startQuiz();
+}
+
+function startQuiz(){
+  if(questions.length===0) return;
+  currentQ = questions[Math.floor(Math.random()*questions.length)];
+  document.getElementById('question').innerText = currentQ.question;
+  const choicesDiv = document.getElementById('choices');
+  choicesDiv.innerHTML='';
+  currentQ.choices.forEach((c,i)=>{
+    const btn = document.createElement('button');
+    btn.innerText=c;
+    btn.onclick=()=>answerQuestion(i,currentQ);
+    choicesDiv.appendChild(btn);
+  });
+
+  if(attackTimeout) clearTimeout(attackTimeout);
+  attackTimeout = setTimeout(()=>{
+    profile.xp = Math.max(0, profile.xp - 5);
+    profile.coins = Math.max(0, profile.coins - 1);
+    flashAttack();
+    alert('A zombie attacked! -5 XP, -1 coin');
+    updateProfile();
+    saveProfile();
+  }, 10000);
+}
+
+function answerQuestion(idx,q){
+  if(attackTimeout) clearTimeout(attackTimeout);
+  const msgDiv = document.getElementById('message');
+  if(idx===q.answer){
+    profile.xp+=q.xp;
+    profile.coins+=Math.max(1,Math.floor(q.xp/5));
+    profile.level=Math.floor(profile.xp/50)+1;
+    if(q.xp>=10 && !profile.badges.includes('Sharpshooter')) profile.badges.push('Sharpshooter');
+    msgDiv.innerText=`Correct! +${q.xp} XP`;
+    msgDiv.className='message success';
+  }else{
+    profile.xp = Math.max(0, profile.xp - 5);
+    profile.coins = Math.max(0, profile.coins - 1);
+    flashAttack();
+    msgDiv.innerText='Wrong! -5 XP';
+    msgDiv.className='message fail';
+  }
+  updateProfile(); saveProfile();
+  setTimeout(startQuiz,1200);
+}
+
+function flashAttack(){
+  const container = document.getElementById('gameContainer');
+  container.classList.add('attack-flash');
+  setTimeout(()=>container.classList.remove('attack-flash'),300);
+}
+
+function dailyQuest(){
+  if(localStorage.getItem('zk_daily')){ alert('Daily quest already claimed!'); return; }
+  profile.xp+=20; profile.coins+=5; profile.level=Math.floor(profile.xp/50)+1;
+  localStorage.setItem('zk_daily','true');
+  updateProfile(); saveProfile();
+  alert('Daily quest complete! +20 XP');
+}
+
+loadProfile();
+
+// Background zombies
+const canvas = document.getElementById('bg');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+class Zombie { 
+  constructor(){ 
+    this.x=Math.random()*canvas.width; 
+    this.y=Math.random()*canvas.height; 
+    this.speed=0.5+Math.random()*1.5; 
+    this.size=30+Math.random()*20; 
+  } 
+  draw(){ ctx.font=this.size+'px Arial'; ctx.fillText('🧟', this.x,this.y); } 
+  update(){ this.x+=this.speed; if(this.x>canvas.width) this.x=-50; this.draw(); } 
+}
+
+const zombies = [];
+for(let i=0;i<15;i++) zombies.push(new Zombie());
+
+function animate(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  zombies.forEach(z => z.update());
+  requestAnimationFrame(animate);
+}
+animate();
+
+window.addEventListener('resize',()=>{
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+});
+</script>
+</body>
+</html>
